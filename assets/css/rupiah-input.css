@@ -1,0 +1,29 @@
+/**
+ * Style untuk input Rupiah dengan prefix "Rp" DI DALAM field itu sendiri
+ * (bukan kotak terpisah seperti input-group Bootstrap).
+ * "Rp" SELALU tampil (tidak hilang saat blur/tersimpan). Saat field kosong,
+ * placeholder="-" pada input membuatnya terbaca "Rp -".
+ *
+ * Pemakaian:
+ *   <div class="rp-input-wrapper">
+ *     <span class="rp-prefix">Rp</span>
+ *     <input type="text" class="form-control input-rupiah" placeholder="-" ...>
+ *   </div>
+ */
+.rp-input-wrapper {
+  position: relative;
+}
+
+.rp-input-wrapper .rp-prefix {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #000000;
+  font-size: 0.95rem;
+  pointer-events: none;
+}
+
+.rp-input-wrapper input.input-rupiah {
+  padding-left: 34px;
+}
