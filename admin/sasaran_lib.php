@@ -269,12 +269,14 @@ function sasaran_hitung_alternatif(array $penduduk, array $nkkUkuran, array $alt
             $kkSet = [];
             $mpTerbantu = 0;
             foreach ($daftarPenerima as $k => $row) {
-                $nkk = $row['no_kk'];
-                if (isset($nkkUkuran[$nkk])) {
-                    $kkSet[$nkk] = true;
-                }
-                if ($idx[$k] !== null && isset($mp[$idx[$k]])) {
-                    $mpTerbantu++;
+                if ($idx[$k] !== null) {
+                    $nkk = $penduduk[$idx[$k]]['nkk'];
+                    if (isset($nkkUkuran[$nkk])) {
+                        $kkSet[$nkk] = true;
+                    }
+                    if (isset($mp[$idx[$k]])) {
+                        $mpTerbantu++;
+                    }
                 }
             }
             $terdampak = 0;

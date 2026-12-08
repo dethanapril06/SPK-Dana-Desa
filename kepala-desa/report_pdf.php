@@ -3,7 +3,7 @@ require_once  __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
+requireRole('kepala_desa');
 
 $periode_aktif = kepala_desa_periode($pdo);
 
@@ -59,10 +59,10 @@ if (empty($hasil_terakhir)) {
     die("<p style='font-family:sans-serif;padding:40px;text-align:center;'>Belum ada data hasil pada periode <b>" . htmlspecialchars($nama_periode) . "</b>. Silakan hubungi admin untuk menghitung terlebih dahulu, atau kembali ke menu <a href='hasil.php'>Hasil & Ranking</a>.</p>");
 }
 
-// Ambil penilaian raw hanya untuk periode terpilih
+// Ambil penilaian raw hanya untuk periode terpilih (hanya yang sudah memiliki skala valid)
 $stmt_penilaian = $pdo->prepare("
     SELECT pa.alternatif_id, pa.sub_kriteria_id, ss.nilai
-    FROM penilaian_alternatif pa LEFT JOIN skala_sub_kriteria ss ON pa.skala_id = ss.id
+    FROM penilaian_alternatif pa JOIN skala_sub_kriteria ss ON pa.skala_id = ss.id
     WHERE pa.periode_id = ?
 ");
 $stmt_penilaian->execute([$periode_id]);

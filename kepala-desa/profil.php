@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../config/database.php';
-requireLogin();
+require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
+requireRole('kepala_desa');
+
+$periode_aktif = kepala_desa_periode($pdo);
 
 $stmt = $pdo->prepare("SELECT nama_lengkap, username, role, created_at FROM users WHERE id = :id");
 $stmt->execute(['id' => $_SESSION['user_id']]);
@@ -42,7 +45,7 @@ include __DIR__ . '/../layouts/header-kepala-desa.php';
             </div>
             <h4 class="fw-bold mb-1"><?= htmlspecialchars($user['nama_lengkap'] ?? $user['username']) ?></h4>
             <p class="text-muted mb-2">@<?= htmlspecialchars($user['username']) ?></p>
-            <span class="badge bg-info fs-6"><i class="fas fa-user me-1"></i><?= htmlspecialchars(ucfirst($user['role'])) ?></span>
+            <span class="badge bg-info fs-6"><i class="fas fa-user me-1"></i><?= htmlspecialchars(ucwords(str_replace('_', ' ', (string)$user['role']))) ?></span>
             <hr>
             <div class="text-start px-3">
               <div class="d-flex align-items-center mb-3">

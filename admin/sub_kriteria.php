@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
-requireLogin();
+requireRole('admin');
 
 // ======== 1. AMBIL PERIODE AKTIF ========
 $periode_aktif = $pdo->query("SELECT * FROM periode WHERE is_active = 1 LIMIT 1")->fetch();
@@ -155,6 +155,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       exit;
     }
 
+    // Pastikan kriteria induk termasuk pada periode aktif
+    $stmt_cek_krit = $pdo->prepare("SELECT id FROM kriteria WHERE id = :kid AND periode_id = :pid");
+    $stmt_cek_krit->execute(['kid' => (int)$kriteria_id, 'pid' => $periode_id]);
+    if (!$stmt_cek_krit->fetchColumn()) {
+      $_SESSION['flash'] = ['type' => 'error', 'message' => 'Kriteria induk tidak ditemukan pada periode aktif.'];
+      header("Location: " . BASE_URL . "admin/sub_kriteria.php");
+      exit;
+    }
+
     if ($action === 'add') {
       $stmt_check = $pdo->prepare("SELECT id FROM sub_kriteria WHERE kode = :kode AND kriteria_id = :kriteria_id");
       $stmt_check->execute(['kode' => $kode, 'kriteria_id' => $kriteria_id]);
@@ -189,7 +198,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
       }
     } else {
-      $id = $_POST['id'];
+      $id = (int) ($_POST['id'] ?? 0);
+      $stmt_owner = $pdo->prepare("SELECT sk.id FROM sub_kriteria sk JOIN kriteria k ON k.id = sk.kriteria_id WHERE sk.id = :id AND k.periode_id = :pid");
+      $stmt_owner->execute(['id' => $id, 'pid' => $periode_id]);
+      if (!$stmt_owner->fetchColumn()) {
+        $_SESSION['flash'] = ['type' => 'error', 'message' => 'Sub Kriteria tidak ditemukan pada periode aktif.'];
+        header("Location: " . BASE_URL . "admin/sub_kriteria.php");
+        exit;
+      }
       $stmt_check = $pdo->prepare("SELECT id FROM sub_kriteria WHERE kode = :kode AND kriteria_id = :kriteria_id AND id != :id");
       $stmt_check->execute(['kode' => $kode, 'kriteria_id' => $kriteria_id, 'id' => $id]);
 
@@ -232,10 +248,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   }
 
   if ($action === 'delete') {
-    $id = $_POST['id'];
+    $id = (int) ($_POST['id'] ?? 0);
     try {
-      $stmt = $pdo->prepare("DELETE FROM sub_kriteria WHERE id = :id");
-      $stmt->execute(['id' => $id]);
+      $stmt = $pdo->prepare("DELETE sk FROM sub_kriteria sk JOIN kriteria k ON k.id = sk.kriteria_id WHERE sk.id = :id AND k.periode_id = :pid");
+      $stmt->execute(['id' => $id, 'pid' => $periode_id]);
       $_SESSION['flash'] = ['type' => 'success', 'message' => 'Sub Kriteria berhasil dihapus!'];
     } catch (PDOException $e) {
       $_SESSION['flash'] = ['type' => 'error', 'message' => 'Gagal menghapus sub kriteria: ' . $e->getMessage()];
@@ -246,13 +262,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
   // CRUD Skala — DALAM 1 BATCH per sub kriteria
   if ($action === 'simpan_skala_batch') {
-    $sub_kriteria_id = $_POST['sub_kriteria_id'];
+    $sub_kriteria_id = (int) ($_POST['sub_kriteria_id'] ?? 0);
+    $stmt_owner_sk = $pdo->prepare("SELECT sk.id FROM sub_kriteria sk JOIN kriteria k ON k.id = sk.kriteria_id WHERE sk.id = :sid AND k.periode_id = :pid");
+    $stmt_owner_sk->execute(['sid' => $sub_kriteria_id, 'pid' => $periode_id]);
+    if (!$stmt_owner_sk->fetchColumn()) {
+      $_SESSION['flash'] = ['type' => 'error', 'message' => 'Sub Kriteria tidak ditemukan pada periode aktif.'];
+      header("Location: " . BASE_URL . "admin/sub_kriteria.php");
+      exit;
+    }
+
     $ids = $_POST['skala_id'] ?? [];
     $namas = $_POST['nama_skala'] ?? [];
     $bawahs = $_POST['batas_bawah'] ?? [];
     $atas_arr = $_POST['batas_atas'] ?? [];
     $nilais = $_POST['nilai_skala'] ?? [];
     $kets = $_POST['keterangan_skala'] ?? [];
+
+    // Validasi rentang batas sebelum transaksi
+    $jumlah = count($namas);
+    for ($i = 0; $i < $jumlah; $i++) {
+      $nama_skala_cek = trim((string)($namas[$i] ?? ''));
+      if ($nama_skala_cek === '') continue;
+      $bawah_cek = ($bawahs[$i] ?? '') === '' ? null : $bawahs[$i];
+      $atas_cek = ($atas_arr[$i] ?? '') === '' ? null : $atas_arr[$i];
+      if ($bawah_cek !== null && !is_numeric($bawah_cek)) {
+        $_SESSION['flash'] = ['type' => 'error', 'message' => "Batas bawah pada skala '$nama_skala_cek' harus berupa angka."];
+        header("Location: " . BASE_URL . "admin/sub_kriteria.php");
+        exit;
+      }
+      if ($atas_cek !== null && !is_numeric($atas_cek)) {
+        $_SESSION['flash'] = ['type' => 'error', 'message' => "Batas atas pada skala '$nama_skala_cek' harus berupa angka."];
+        header("Location: " . BASE_URL . "admin/sub_kriteria.php");
+        exit;
+      }
+      if ($bawah_cek !== null && $atas_cek !== null && (float)$bawah_cek >= (float)$atas_cek) {
+        $_SESSION['flash'] = ['type' => 'error', 'message' => "Skala '$nama_skala_cek': batas bawah harus lebih kecil dari batas atas."];
+        header("Location: " . BASE_URL . "admin/sub_kriteria.php");
+        exit;
+      }
+    }
 
     try {
       $pdo->beginTransaction();
@@ -265,19 +313,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $ids_to_delete = array_diff($existing_ids, $submitted_ids);
       if (!empty($ids_to_delete)) {
         $in = str_repeat('?,', count($ids_to_delete) - 1) . '?';
-        $pdo->prepare("DELETE FROM skala_sub_kriteria WHERE id IN ($in)")->execute(array_values($ids_to_delete));
+        $pdo->prepare("DELETE FROM skala_sub_kriteria WHERE sub_kriteria_id = ? AND id IN ($in)")->execute(array_merge([$sub_kriteria_id], array_values($ids_to_delete)));
       }
 
       $stmt_update = $pdo->prepare("
                 UPDATE skala_sub_kriteria SET nama = :nama, keterangan = :keterangan, nilai = :nilai, batas_bawah = :bawah, batas_atas = :atas
-                WHERE id = :id
+                WHERE id = :id AND sub_kriteria_id = :sid
             ");
       $stmt_insert = $pdo->prepare("
                 INSERT INTO skala_sub_kriteria (sub_kriteria_id, nama, keterangan, nilai, batas_bawah, batas_atas)
                 VALUES (:sid, :nama, :keterangan, :nilai, :bawah, :atas)
             ");
 
-      $jumlah = count($namas);
       for ($i = 0; $i < $jumlah; $i++) {
         $nama_skala = trim($namas[$i] ?? '');
         if ($nama_skala === '') continue;
@@ -289,7 +336,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = $ids[$i] ?? '';
 
         if ($id !== '') {
-          $stmt_update->execute(['nama' => $nama_skala, 'keterangan' => $ket, 'nilai' => $nilai, 'bawah' => $bawah, 'atas' => $atas, 'id' => $id]);
+          $stmt_update->execute(['nama' => $nama_skala, 'keterangan' => $ket, 'nilai' => $nilai, 'bawah' => $bawah, 'atas' => $atas, 'id' => (int)$id, 'sid' => $sub_kriteria_id]);
         } else {
           $stmt_insert->execute(['sid' => $sub_kriteria_id, 'nama' => $nama_skala, 'keterangan' => $ket, 'nilai' => $nilai, 'bawah' => $bawah, 'atas' => $atas]);
         }
@@ -419,7 +466,7 @@ include __DIR__ . '/../layouts/header.php';
                             <i class="fa fa-edit"></i>
                           </button>
                           <button type="button" class="btn btn-link btn-danger" title="Hapus"
-                            onclick="hapusSubKriteria(<?= $sk['id'] ?>, '<?= htmlspecialchars($sk['nama'], ENT_QUOTES) ?>')">
+                            onclick='hapusSubKriteria(<?= (int)$sk['id'] ?>, <?= htmlspecialchars(json_encode((string)$sk['nama'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)'>
                             <i class="fa fa-times"></i>
                           </button>
                         </div>
@@ -461,7 +508,7 @@ include __DIR__ . '/../layouts/header.php';
                 <select class="form-control" name="kriteria_id" id="<?= $prefix ?>_kriteria_id" required>
                   <option value="">-- Pilih Kriteria --</option>
                   <?php foreach ($kriteria_list as $k): ?>
-                    <option value="<?= $k['id'] ?>">[<?= $k['kode'] ?>] <?= $k['nama'] ?></option>
+                    <option value="<?= (int)$k['id'] ?>">[<?= htmlspecialchars($k['kode']) ?>] <?= htmlspecialchars($k['nama']) ?></option>
                   <?php endforeach; ?>
                 </select>
               </div>
@@ -517,7 +564,7 @@ include __DIR__ . '/../layouts/header.php';
             <select class="form-control" name="metrik_sasaran" id="<?= $prefix ?>_metrik_sasaran">
               <option value="">-- Pilih Sumber --</option>
               <?php foreach ($METRIK_OPTIONS as $key => $lbl): ?>
-                <option value="<?= $key ?>"><?= $lbl ?></option>
+                <option value="<?= htmlspecialchars($key) ?>"><?= htmlspecialchars($lbl) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -526,7 +573,7 @@ include __DIR__ . '/../layouts/header.php';
             <select class="form-control" name="field_konstanta" id="<?= $prefix ?>_field_konstanta">
               <option value="">-- Pilih Konstanta --</option>
               <?php foreach ($KONSTANTA_OPTIONS as $key => $lbl): ?>
-                <option value="<?= $key ?>"><?= $lbl ?></option>
+                <option value="<?= htmlspecialchars($key) ?>"><?= htmlspecialchars($lbl) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -599,7 +646,7 @@ include __DIR__ . '/../layouts/header.php';
                 <select class="form-control" name="kriteria_id" id="<?= $prefix ?>_kriteria_id" required>
                   <option value="">-- Pilih Kriteria --</option>
                   <?php foreach ($kriteria_list as $k): ?>
-                    <option value="<?= $k['id'] ?>">[<?= $k['kode'] ?>] <?= $k['nama'] ?></option>
+                    <option value="<?= (int)$k['id'] ?>">[<?= htmlspecialchars($k['kode']) ?>] <?= htmlspecialchars($k['nama']) ?></option>
                   <?php endforeach; ?>
                 </select>
               </div>
@@ -655,7 +702,7 @@ include __DIR__ . '/../layouts/header.php';
             <select class="form-control" name="metrik_sasaran" id="<?= $prefix ?>_metrik_sasaran">
               <option value="">-- Pilih Sumber --</option>
               <?php foreach ($METRIK_OPTIONS as $key => $lbl): ?>
-                <option value="<?= $key ?>"><?= $lbl ?></option>
+                <option value="<?= htmlspecialchars($key) ?>"><?= htmlspecialchars($lbl) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -664,7 +711,7 @@ include __DIR__ . '/../layouts/header.php';
             <select class="form-control" name="field_konstanta" id="<?= $prefix ?>_field_konstanta">
               <option value="">-- Pilih Konstanta --</option>
               <?php foreach ($KONSTANTA_OPTIONS as $key => $lbl): ?>
-                <option value="<?= $key ?>"><?= $lbl ?></option>
+                <option value="<?= htmlspecialchars($key) ?>"><?= htmlspecialchars($lbl) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -800,10 +847,14 @@ include __DIR__ . '/../layouts/header.php';
     $('#' + prefix + '_wrap_penyebut').toggle(tipe === 'rasio_data' || tipe === 'biaya_per_penerima');
     // Penyebut otomatis hanya menawarkan pilihan yang valid untuk tipenya
     var boleh = tipe === 'rasio_sasaran' ? ['', 'jumlah_penduduk', 'jumlah_kk', 'populasi_mp'] : null;
-    $('#' + prefix + '_field_konstanta option').each(function() {
+    var $selKonst = $('#' + prefix + '_field_konstanta');
+    $selKonst.find('option').each(function() {
       var ok = boleh === null || boleh.indexOf(this.value) !== -1;
       $(this).prop('disabled', !ok).toggle(ok);
     });
+    if (boleh !== null && boleh.indexOf($selKonst.val() || '') === -1) {
+      $selKonst.val('');
+    }
     if (tipe === 'biaya_per_penerima') {
       $('#' + prefix + '_format_pembilang').val('rupiah');
     }
@@ -1047,6 +1098,6 @@ include __DIR__ . '/../layouts/header.php';
   <?php if (isset($_SESSION['flash'])): ?>
     <?php $flash = $_SESSION['flash'];
     unset($_SESSION['flash']); ?>
-    swal("<?= $flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!' ?>", "<?= addslashes($flash['message']) ?>", "<?= $flash['type'] ?>");
+    swal(<?= json_encode($flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!') ?>, <?= json_encode((string)$flash['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= json_encode((string)$flash['type']) ?>);
   <?php endif; ?>
 </script>

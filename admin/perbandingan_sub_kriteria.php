@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
-requireLogin();
+requireRole('admin');
 
 // ======== AMBIL PERIODE AKTIF ========
 $periode_aktif = $pdo->query("SELECT * FROM periode WHERE is_active = 1 LIMIT 1")->fetch();
@@ -37,14 +37,15 @@ $stmt_kriteria->execute([$periode_id]);
 $kriteria_list = $stmt_kriteria->fetchAll();
 
 // Kriteria aktif (dari parameter GET; kosong = belum ada yang dipilih)
-$aktif_kriteria_id = $_GET['kriteria_id'] ?? 0; // tidak ada kriteria terpilih sampai salah satu diklik
+$requested_kriteria_id = isset($_GET['kriteria_id']) ? (int)$_GET['kriteria_id'] : 0;
 $aktif_kriteria = null;
 foreach ($kriteria_list as $k) {
-    if ($k['id'] == $aktif_kriteria_id) {
+    if ((int)$k['id'] === $requested_kriteria_id) {
         $aktif_kriteria = $k;
         break;
     }
 }
+$aktif_kriteria_id = $aktif_kriteria ? (int)$aktif_kriteria['id'] : 0;
 
 // Fetch sub-kriteria untuk kriteria aktif
 $sub_kriteria = [];
@@ -78,13 +79,27 @@ $skala_saaty = [
 
 // Handle POST — simpan perbandingan & hitung bobot
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'simpan') {
-    $aktif_kriteria_id = $_POST['kriteria_id'];
+    $aktif_kriteria_id = (int) ($_POST['kriteria_id'] ?? 0);
+
+    // Pastikan kriteria termasuk pada periode aktif
+    $cek_krit = $pdo->prepare("SELECT id FROM kriteria WHERE id = :kid AND periode_id = :pid");
+    $cek_krit->execute(['kid' => $aktif_kriteria_id, 'pid' => $periode_id]);
+    if (!$cek_krit->fetchColumn()) {
+        $_SESSION['flash'] = ['type' => 'error', 'message' => 'Kriteria tidak ditemukan pada periode aktif.'];
+        header("Location: perbandingan_sub_kriteria.php");
+        exit;
+    }
 
     // Reload sub-kriteria
     $stmt = $pdo->prepare("SELECT * FROM sub_kriteria WHERE kriteria_id = :kid ORDER BY kode ASC");
     $stmt->execute(['kid' => $aktif_kriteria_id]);
     $sub_kriteria = $stmt->fetchAll();
     $n = count($sub_kriteria);
+    if ($n < 2) {
+        $_SESSION['flash'] = ['type' => 'error', 'message' => 'Minimal diperlukan 2 sub-kriteria untuk perbandingan.'];
+        header("Location: perbandingan_sub_kriteria.php?kriteria_id=" . $aktif_kriteria_id);
+        exit;
+    }
     $submitted_values = []; // simpan input mentah, dipakai lagi kalau CR gagal supaya tidak hilang
 
     try {
@@ -102,6 +117,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             for ($j = $i + 1; $j < $n; $j++) {
                 $key = 'nilai_' . $sub_kriteria[$i]['id'] . '_' . $sub_kriteria[$j]['id'];
                 $nilai = floatval($_POST[$key] ?? 1);
+                if ($nilai <= 0 || $nilai > 9) {
+                    $nilai = 1;
+                }
                 $submitted_values[$sub_kriteria[$i]['id'] . '_' . $sub_kriteria[$j]['id']] = $nilai;
                 $stmt->execute([
                     'kid' => $aktif_kriteria_id,
@@ -223,9 +241,9 @@ for ($i = 0; $i < $n; $i++) {
         } else {
             $key1 = $sub_kriteria[$i]['id'] . '_' . $sub_kriteria[$j]['id'];
             $key2 = $sub_kriteria[$j]['id'] . '_' . $sub_kriteria[$i]['id'];
-            if (isset($existing[$key1])) {
+            if (isset($existing[$key1]) && $existing[$key1] > 0) {
                 $matrix[$i][$j] = $existing[$key1];
-            } elseif (isset($existing[$key2])) {
+            } elseif (isset($existing[$key2]) && $existing[$key2] > 0) {
                 $matrix[$i][$j] = 1 / $existing[$key2];
             } else {
                 $matrix[$i][$j] = 1;
@@ -428,7 +446,8 @@ include __DIR__ . '/../layouts/header.php';
                             <input type="hidden" name="action" value="simpan">
                             <input type="hidden" name="kriteria_id" value="<?= $aktif_kriteria_id ?>">
 
-                            <fieldset id="fieldsetPerbandingan" <?= $has_data ? 'disabled' : '' ?>>
+                            <?php $kunci_form = $has_data && !$ada_input_gagal; ?>
+                            <fieldset id="fieldsetPerbandingan" <?= $kunci_form ? 'disabled' : '' ?>>
                                 <?php
                                 $pair_num = 0;
                                 for ($i = 0; $i < $n; $i++):
@@ -534,10 +553,10 @@ include __DIR__ . '/../layouts/header.php';
                             </fieldset>
 
                             <div class="text-end mt-3">
-                                <button type="button" class="btn btn-warning btn-round" id="btnEditPerbandingan" style="<?= $has_data ? '' : 'display:none;' ?>">
+                                <button type="button" class="btn btn-warning btn-round" id="btnEditPerbandingan" style="<?= $kunci_form ? '' : 'display:none;' ?>">
                                     <i class="fas fa-edit"></i> Edit Perbandingan
                                 </button>
-                                <button type="submit" class="btn btn-primary btn-round" id="btnSimpanPerbandingan" style="<?= $has_data ? 'display:none;' : '' ?>">
+                                <button type="submit" class="btn btn-primary btn-round" id="btnSimpanPerbandingan" style="<?= $kunci_form ? 'display:none;' : '' ?>">
                                     <i class="fas fa-calculator"></i> Simpan & Hitung Bobot
                                 </button>
                             </div>
@@ -769,7 +788,9 @@ include __DIR__ . '/../layouts/header.php';
     });
 
     $(document).on('click', '.comparison-option', function() {
-        $(this).find('.pair-radio').prop('checked', true).trigger('change');
+        var radio = $(this).find('.pair-radio');
+        if (radio.is(':disabled') || $(this).closest('fieldset').is(':disabled')) return;
+        radio.prop('checked', true).trigger('change');
     });
 
     // Toggle kunci/edit untuk form Perbandingan Sub Kriteria
@@ -786,6 +807,6 @@ include __DIR__ . '/../layouts/header.php';
     <?php if (isset($_SESSION['flash'])): ?>
         <?php $flash = $_SESSION['flash'];
         unset($_SESSION['flash']); ?>
-        swal("<?= $flash['type'] === 'success' ? 'Berhasil!' : ($flash['type'] === 'warning' ? 'Perhatian!' : 'Gagal!') ?>", "<?= $flash['message'] ?>", "<?= $flash['type'] ?>");
+        swal(<?= json_encode($flash['type'] === 'success' ? 'Berhasil!' : ($flash['type'] === 'warning' ? 'Perhatian!' : 'Gagal!')) ?>, <?= json_encode((string)$flash['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= json_encode((string)$flash['type']) ?>);
     <?php endif; ?>
 </script>

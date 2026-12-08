@@ -2,12 +2,7 @@
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
-
-if (($_SESSION['role'] ?? '') !== 'kepala_desa') {
-    http_response_code(403);
-    exit('Akses ditolak. Halaman ini hanya untuk Kepala Desa.');
-}
+requireRole('kepala_desa');
 
 $periode_aktif = kepala_desa_periode($pdo);
 $periode_id = $periode_aktif ? (int)$periode_aktif['id'] : 0;

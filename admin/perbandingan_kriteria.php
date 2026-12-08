@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
-requireLogin();
+requireRole('admin');
 
 // ======== AMBIL PERIODE AKTIF ========
 $periode_aktif = $pdo->query("SELECT * FROM periode WHERE is_active = 1 LIMIT 1")->fetch();
@@ -39,6 +39,11 @@ $n = count($kriteria);
 
 // Handle POST — simpan perbandingan & hitung bobot
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'simpan') {
+    if ($n < 2) {
+        $_SESSION['flash'] = ['type' => 'error', 'message' => 'Minimal diperlukan 2 kriteria untuk melakukan perbandingan.'];
+        header("Location: perbandingan_kriteria.php");
+        exit;
+    }
     try {
         $pdo->beginTransaction();
 
@@ -56,6 +61,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             for ($j = $i + 1; $j < $n; $j++) {
                 $key = 'nilai_' . $kriteria[$i]['id'] . '_' . $kriteria[$j]['id'];
                 $nilai = floatval($_POST[$key] ?? 1);
+                if ($nilai <= 0 || $nilai > 9) {
+                    $nilai = 1;
+                }
                 $submitted_values[$kriteria[$i]['id'] . '_' . $kriteria[$j]['id']] = $nilai;
                 $stmt->execute([
                     'periode_id' => $periode_id,
@@ -181,9 +189,9 @@ for ($i = 0; $i < $n; $i++) {
         } else {
             $key1 = $kriteria[$i]['id'] . '_' . $kriteria[$j]['id'];
             $key2 = $kriteria[$j]['id'] . '_' . $kriteria[$i]['id'];
-            if (isset($existing[$key1])) {
+            if (isset($existing[$key1]) && $existing[$key1] > 0) {
                 $matrix[$i][$j] = $existing[$key1];
-            } elseif (isset($existing[$key2])) {
+            } elseif (isset($existing[$key2]) && $existing[$key2] > 0) {
                 $matrix[$i][$j] = 1 / $existing[$key2];
             } else {
                 $matrix[$i][$j] = 1;
@@ -315,7 +323,8 @@ include __DIR__ . '/../layouts/header.php';
                     <form method="POST" id="formPerbandingan">
                         <input type="hidden" name="action" value="simpan">
 
-                        <fieldset id="fieldsetPerbandingan" <?= $has_data ? 'disabled' : '' ?>>
+                        <?php $kunci_form = $has_data && !$ada_input_gagal; ?>
+                        <fieldset id="fieldsetPerbandingan" <?= $kunci_form ? 'disabled' : '' ?>>
                             <?php
                             $pair_num = 0;
                             for ($i = 0; $i < $n; $i++):
@@ -422,10 +431,10 @@ include __DIR__ . '/../layouts/header.php';
                         </fieldset>
 
                         <div class="text-end mt-3">
-                            <button type="button" class="btn btn-warning btn-round" id="btnEditPerbandingan" style="<?= $has_data ? '' : 'display:none;' ?>">
+                            <button type="button" class="btn btn-warning btn-round" id="btnEditPerbandingan" style="<?= $kunci_form ? '' : 'display:none;' ?>">
                                 <i class="fas fa-edit"></i> Edit Perbandingan
                             </button>
-                            <button type="submit" class="btn btn-primary btn-round" id="btnSimpanPerbandingan" style="<?= $has_data ? 'display:none;' : '' ?>">
+                            <button type="submit" class="btn btn-primary btn-round" id="btnSimpanPerbandingan" style="<?= $kunci_form ? 'display:none;' : '' ?>">
                                 <i class="fas fa-calculator"></i> Simpan & Hitung Bobot
                             </button>
                         </div>
@@ -599,9 +608,11 @@ include __DIR__ . '/../layouts/header.php';
         updateHiddenValue(pairNum);
     });
 
-    // Click pada label container juga toggle radio
+    // Click pada label container juga toggle radio (abaikan bila form sedang dikunci)
     $(document).on('click', '.comparison-option', function() {
-        $(this).find('.pair-radio').prop('checked', true).trigger('change');
+        var radio = $(this).find('.pair-radio');
+        if (radio.is(':disabled') || $(this).closest('fieldset').is(':disabled')) return;
+        radio.prop('checked', true).trigger('change');
     });
 
     // Toggle kunci/edit untuk form Perbandingan Kriteria
@@ -618,6 +629,6 @@ include __DIR__ . '/../layouts/header.php';
     <?php if (isset($_SESSION['flash'])): ?>
         <?php $flash = $_SESSION['flash'];
         unset($_SESSION['flash']); ?>
-        swal("<?= $flash['type'] === 'success' ? 'Berhasil!' : ($flash['type'] === 'warning' ? 'Perhatian!' : 'Gagal!') ?>", "<?= $flash['message'] ?>", "<?= $flash['type'] ?>");
+        swal(<?= json_encode($flash['type'] === 'success' ? 'Berhasil!' : ($flash['type'] === 'warning' ? 'Perhatian!' : 'Gagal!')) ?>, <?= json_encode((string)$flash['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= json_encode((string)$flash['type']) ?>);
     <?php endif; ?>
 </script>

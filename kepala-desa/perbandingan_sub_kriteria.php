@@ -3,7 +3,7 @@ require_once  __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
+requireRole('kepala_desa');
 
 $periode_aktif = kepala_desa_periode($pdo);
 
@@ -79,9 +79,9 @@ for ($i = 0; $i < $n; $i++) {
         } else {
             $key1 = $sub_kriteria[$i]['id'] . '_' . $sub_kriteria[$j]['id'];
             $key2 = $sub_kriteria[$j]['id'] . '_' . $sub_kriteria[$i]['id'];
-            if (isset($existing[$key1])) {
+            if (isset($existing[$key1]) && $existing[$key1] > 0) {
                 $matrix[$i][$j] = $existing[$key1];
-            } elseif (isset($existing[$key2])) {
+            } elseif (isset($existing[$key2]) && $existing[$key2] > 0) {
                 $matrix[$i][$j] = 1 / $existing[$key2];
             } else {
                 $matrix[$i][$j] = 1;

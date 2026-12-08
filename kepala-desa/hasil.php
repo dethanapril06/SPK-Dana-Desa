@@ -3,7 +3,7 @@ require_once  __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
+requireRole('kepala_desa');
 
 $periode_terpilih = kepala_desa_periode($pdo);
 
@@ -124,7 +124,7 @@ include  __DIR__ . '/../layouts/header-kepala-desa.php';
                       <?php endif; ?>
                     </td>
                     <td><span class="badge <?= $badge_bidang ?>"><?= $is_pembangunan ? 'Pembangunan' : 'Pemberdayaan' ?></span></td>
-                    <td><span class="badge bg-success"><?= htmlspecialchars($h['kode']) ?></span></td>
+                    <td><span class="badge <?= $badge_bidang ?>"><?= htmlspecialchars($h['kode']) ?></span></td>
                     <td><?= htmlspecialchars($h['nama_program']) ?></td>
                     <td class="text-center"><?= formatAngkaRapi($h['nilai_akhir'], 6) ?></td>
                   </tr>

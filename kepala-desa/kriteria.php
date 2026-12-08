@@ -3,7 +3,7 @@ require_once  __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
+requireRole('kepala_desa');
 
 $periode_aktif = kepala_desa_periode($pdo);
 

@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../config/database.php';
-requireLogin();
+requireRole('admin');
 
 // ======== TENTUKAN PERIODE (dari GET, fallback ke periode aktif) ========
 // Mendukung mode "Lihat" dari periode.php: admin bisa membuka periode nonaktif
@@ -192,9 +192,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       $stmt_ins_sub = $pdo->prepare("
                 INSERT INTO sub_kriteria
-                    (kriteria_id, kode, nama, bobot, tipe_input, arah, label_pembilang, label_penyebut, format_pembilang, format_penyebut, field_konstanta, satuan)
+                    (kriteria_id, kode, nama, bobot, tipe_input, arah, label_pembilang, label_penyebut, format_pembilang, format_penyebut, field_konstanta, metrik_sasaran, satuan)
                 VALUES
-                    (:kriteria_id, :kode, :nama, 0, :tipe_input, :arah, :label_pembilang, :label_penyebut, :format_pembilang, :format_penyebut, :field_konstanta, :satuan)
+                    (:kriteria_id, :kode, :nama, 0, :tipe_input, :arah, :label_pembilang, :label_penyebut, :format_pembilang, :format_penyebut, :field_konstanta, :metrik_sasaran, :satuan)
             ");
 
       $map_sub = []; // [id_sub_lama => id_sub_baru]
@@ -210,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           'format_pembilang' => $sk['format_pembilang'],
           'format_penyebut' => $sk['format_penyebut'],
           'field_konstanta' => $sk['field_konstanta'],
+          'metrik_sasaran' => $sk['metrik_sasaran'],
           'satuan' => $sk['satuan'],
         ]);
         $map_sub[$sk['id']] = $pdo->lastInsertId();
@@ -384,16 +385,16 @@ include __DIR__ . '/../layouts/header.php';
                         <td>
                           <div class="form-button-action">
                             <button type="button" class="btn btn-link btn-primary btn-lg" title="Edit"
-                              onclick="editKriteria(
-                              <?= $k['id'] ?>,
-                              '<?= htmlspecialchars($k['kode'], ENT_QUOTES) ?>',
-                              '<?= htmlspecialchars($k['nama'], ENT_QUOTES) ?>',
-                              '<?= htmlspecialchars($k['keterangan'] ?? '', ENT_QUOTES) ?>'
-                            )">
+                              onclick='editKriteria(
+                              <?= (int)$k['id'] ?>,
+                              <?= htmlspecialchars(json_encode((string)$k['kode'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>,
+                              <?= htmlspecialchars(json_encode((string)$k['nama'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>,
+                              <?= htmlspecialchars(json_encode((string)($k['keterangan'] ?? ''), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>
+                            )'>
                               <i class="fa fa-edit"></i>
                             </button>
                             <button type="button" class="btn btn-link btn-danger" title="Hapus"
-                              onclick="hapusKriteria(<?= $k['id'] ?>, '<?= htmlspecialchars($k['nama'], ENT_QUOTES) ?>')">
+                              onclick='hapusKriteria(<?= (int)$k['id'] ?>, <?= htmlspecialchars(json_encode((string)$k['nama'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)'>
                               <i class="fa fa-times"></i>
                             </button>
                           </div>
@@ -562,9 +563,9 @@ include __DIR__ . '/../layouts/header.php';
     <?php $flash = $_SESSION['flash'];
     unset($_SESSION['flash']); ?>
     swal(
-      "<?= $flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!' ?>",
-      "<?= addslashes($flash['message']) ?>",
-      "<?= $flash['type'] ?>"
+      <?= json_encode($flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!') ?>,
+      <?= json_encode((string)$flash['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+      <?= json_encode((string)$flash['type']) ?>
     );
   <?php endif; ?>
 </script>

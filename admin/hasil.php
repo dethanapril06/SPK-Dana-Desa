@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/penilaian_lib.php';
-requireLogin();
+requireRole('admin');
 
 // ======== AMBIL SEMUA PERIODE ========
 $semua_periode = $pdo->query("SELECT id, nama, is_active FROM periode ORDER BY tahun DESC, nama DESC")->fetchAll();
@@ -105,6 +105,19 @@ foreach ($penilaian_raw as $p) {
 // ======== CEK KELENGKAPAN ========
 $data_lengkap = true;
 $pesan_error = [];
+
+if (empty($kriteria_list)) {
+  $data_lengkap = false;
+  $pesan_error[] = "Belum ada data kriteria pada periode ini.";
+}
+if (empty($sub_kriteria_all)) {
+  $data_lengkap = false;
+  $pesan_error[] = "Belum ada data sub-kriteria pada periode ini.";
+}
+if (count($alternatif_pembangunan) < 2 && count($alternatif_pemberdayaan) < 2) {
+  $data_lengkap = false;
+  $pesan_error[] = "Minimal diperlukan 2 alternatif pada salah satu bidang untuk menghitung ranking AHP.";
+}
 
 foreach ($kriteria_list as $k) {
   if ($k['bobot'] <= 0) {
@@ -241,7 +254,10 @@ function hitungAHPBidangLengkap($alternatif_list, $sub_kriteria_all, $kriteria_l
 $hasil_pembangunan = null;
 $hasil_pemberdayaan = null;
 
-if ($data_lengkap && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'hitung') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'hitung') {
+  if (!$data_lengkap) {
+    $_SESSION['flash'] = ['type' => 'error', 'message' => 'Perhitungan tidak dapat dilakukan karena data belum lengkap. Periksa daftar peringatan di halaman.'];
+  } else {
   if (count($alternatif_pembangunan) >= 2) {
     $hasil_pembangunan = hitungAHPBidangLengkap($alternatif_pembangunan, $sub_kriteria_all, $kriteria_list, $sub_per_kriteria, $nilai_map);
   }
@@ -267,8 +283,9 @@ if ($data_lengkap && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acti
     $pdo->commit();
     $_SESSION['flash'] = ['type' => 'success', 'message' => 'Perhitungan AHP 2 bidang berhasil dan tersimpan!'];
   } catch (PDOException $e) {
-    $pdo->rollBack();
+    if ($pdo->inTransaction()) $pdo->rollBack();
     $_SESSION['flash'] = ['type' => 'error', 'message' => 'Gagal menyimpan hasil: ' . $e->getMessage()];
+  }
   }
 }
 
@@ -819,6 +836,6 @@ include __DIR__ . '/../layouts/header.php';
   <?php if (isset($_SESSION['flash'])): ?>
     <?php $flash = $_SESSION['flash'];
     unset($_SESSION['flash']); ?>
-    swal("<?= $flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!' ?>", "<?= addslashes($flash['message']) ?>", "<?= $flash['type'] ?>");
+    swal(<?= json_encode($flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!') ?>, <?= json_encode((string)$flash['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= json_encode((string)$flash['type']) ?>);
   <?php endif; ?>
 </script>

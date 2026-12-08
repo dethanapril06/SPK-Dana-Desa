@@ -1,7 +1,7 @@
 <?php
 require_once '../helpers/auth_helper.php';
 require_once '../config/database.php';
-requireLogin();
+requireRole('admin');
 
 // ======== TENTUKAN PERIODE (dari GET, fallback ke periode aktif) ========
 $periode_id = null;
@@ -29,12 +29,12 @@ $stmt_krit = $pdo->prepare("SELECT * FROM kriteria WHERE periode_id = ? ORDER BY
 $stmt_krit->execute([$periode_id]);
 $kriteria_list = $stmt_krit->fetchAll();
 
-// Ambil Alternatif Dipisah Berdasarkan Bidang
-$stmt_alt_pem = $pdo->prepare("SELECT * FROM alternatif WHERE periode_id = ? AND bidang = 'pembangunan' ORDER BY kode ASC");
+// Ambil Alternatif Dipisah Berdasarkan Bidang (urut numerik kode seperti A1, A2, ..., A10)
+$stmt_alt_pem = $pdo->prepare("SELECT * FROM alternatif WHERE periode_id = ? AND bidang = 'pembangunan' ORDER BY CAST(SUBSTRING(kode, 2) AS UNSIGNED) ASC, kode ASC");
 $stmt_alt_pem->execute([$periode_id]);
 $alternatif_pembangunan = $stmt_alt_pem->fetchAll();
 
-$stmt_alt_per = $pdo->prepare("SELECT * FROM alternatif WHERE periode_id = ? AND bidang = 'pemberdayaan' ORDER BY kode ASC");
+$stmt_alt_per = $pdo->prepare("SELECT * FROM alternatif WHERE periode_id = ? AND bidang = 'pemberdayaan' ORDER BY CAST(SUBSTRING(kode, 2) AS UNSIGNED) ASC, kode ASC");
 $stmt_alt_per->execute([$periode_id]);
 $alternatif_pemberdayaan = $stmt_alt_per->fetchAll();
 
@@ -71,6 +71,15 @@ $stmt_hasil_per = $pdo->prepare("
 $stmt_hasil_per->execute([$periode_id]);
 $hasil_pemberdayaan = $stmt_hasil_per->fetchAll();
 
+$hasil_pem_map = [];
+foreach ($hasil_pembangunan as $hp) {
+    $hasil_pem_map[(int)$hp['alternatif_id']] = (float)$hp['nilai_akhir'];
+}
+$hasil_per_map = [];
+foreach ($hasil_pemberdayaan as $hp) {
+    $hasil_per_map[(int)$hp['alternatif_id']] = (float)$hp['nilai_akhir'];
+}
+
 if (empty($hasil_pembangunan) && empty($hasil_pemberdayaan)) {
     die("<p style='font-family:sans-serif;padding:40px;text-align:center;'>Belum ada data hasil pada periode <b>" . htmlspecialchars($nama_periode) . "</b>. Silakan hitung terlebih dahulu di menu <a href='hasil.php?periode_id=" . $periode_id . "'>Hasil & Ranking</a>.</p>");
 }
@@ -102,11 +111,18 @@ function hitungPriorityVectorBidang($alternatif_list, $sub_kriteria_all, $nilai_
         foreach ($alternatif_list as $a) {
             $values[] = isset($nilai_map[$a['id']][$sk_id]) ? floatval($nilai_map[$a['id']][$sk_id]) : 1;
         }
+        $terbalik = (($sk['arah'] ?? 'normal') === 'terbalik');
         $matrix  = [];
         $col_sum = array_fill(0, $n_alt, 0);
         for ($i = 0; $i < $n_alt; $i++) {
             for ($j = 0; $j < $n_alt; $j++) {
-                $matrix[$i][$j] = ($values[$j] > 0) ? $values[$i] / $values[$j] : 1;
+                if ($values[$i] > 0 && $values[$j] > 0) {
+                    $matrix[$i][$j] = $terbalik
+                        ? $values[$j] / $values[$i]
+                        : $values[$i] / $values[$j];
+                } else {
+                    $matrix[$i][$j] = 1;
+                }
                 $col_sum[$j] += $matrix[$i][$j];
             }
         }
@@ -382,7 +398,7 @@ $tanggal_cetak = date('d/m/Y H:i');
                 <?php if (!empty($hasil_pembangunan)): ?>
                     <?php foreach ($hasil_pembangunan as $h): ?>
                         <tr class="<?= $h['ranking'] == 1 ? 'rank-1' : '' ?>">
-                            <td class="center"><?= $h['ranking'] == 1 ? ' 1' : $h['ranking'] ?></td>
+                            <td class="center"><?= $h['ranking'] == 1 ? '★ 1' : $h['ranking'] ?></td>
                             <td class="center"><?= htmlspecialchars($h['kode']) ?></td>
                             <td><?= htmlspecialchars($h['nama_program']) ?></td>
                             <td class="center"><?= number_format($h['nilai_akhir'], 6) ?></td>
@@ -435,7 +451,7 @@ $tanggal_cetak = date('d/m/Y H:i');
                                         <td class="center"><?= number_format($pv, 4) ?></td>
                                 <?php endforeach;
                                 endforeach; ?>
-                                <td class="center" style="font-weight:700"><?= number_format($hasil_pembangunan[array_search($alt['id'], array_column($hasil_pembangunan, 'alternatif_id'))]['nilai_akhir'] ?? 0, 6) ?></td>
+                                <td class="center" style="font-weight:700"><?= isset($hasil_pem_map[(int)$alt['id']]) ? number_format($hasil_pem_map[(int)$alt['id']], 6) : '-' ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -514,7 +530,7 @@ $tanggal_cetak = date('d/m/Y H:i');
                                         <td class="center"><?= number_format($pv, 4) ?></td>
                                 <?php endforeach;
                                 endforeach; ?>
-                                <td class="center" style="font-weight:700"><?= number_format($hasil_pemberdayaan[array_search($alt['id'], array_column($hasil_pemberdayaan, 'alternatif_id'))]['nilai_akhir'] ?? 0, 6) ?></td>
+                                <td class="center" style="font-weight:700"><?= isset($hasil_per_map[(int)$alt['id']]) ? number_format($hasil_per_map[(int)$alt['id']], 6) : '-' ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

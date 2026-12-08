@@ -3,7 +3,7 @@ require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
+requireRole('kepala_desa');
 
 $periode_aktif = kepala_desa_periode($pdo);
 
@@ -46,8 +46,8 @@ $stmt = $pdo->prepare("SELECT COUNT(*) FROM alternatif WHERE periode_id = ?");
 $stmt->execute([$periode_id]);
 $total_alternatif = $stmt->fetchColumn();
 
-// Cek kelengkapan penilaian pada periode tampilan.
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM penilaian_alternatif WHERE periode_id = ?");
+// Cek kelengkapan penilaian pada periode tampilan (hanya yang sudah mendapat skala).
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM penilaian_alternatif WHERE periode_id = ? AND skala_id IS NOT NULL");
 $stmt->execute([$periode_id]);
 $total_penilaian = $stmt->fetchColumn();
 

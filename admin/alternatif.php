@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/sasaran_lib.php';
-requireLogin();
+requireRole('admin');
 
 // ======== AMBIL PERIODE AKTIF ========
 $periode_aktif = $pdo->query("SELECT * FROM periode WHERE is_active = 1 LIMIT 1")->fetch();
@@ -188,6 +188,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           if ($jenis === 'KUOTA') {
             // Penerima KUOTA ditentukan oleh kuota, bukan aturan: buang aturan PENERIMA yang tersisa
             $pdo->prepare("DELETE FROM sasaran_alternatif WHERE alternatif_id = ? AND peran = 'PENERIMA'")->execute([$id]);
+          } else {
+            // Non-KUOTA tidak memakai daftar penerima manual: bersihkan agar penduduk tidak terkunci
+            $pdo->prepare("DELETE FROM penerima_alternatif WHERE alternatif_id = ?")->execute([$id]);
           }
           $_SESSION['flash'] = ['type' => 'success', 'message' => 'Alternatif program berhasil diperbarui!'];
         } catch (PDOException $e) {
@@ -413,11 +416,11 @@ function alt_baris(array $a, int $no, bool $tampilBidang, array $sas, array $jum
           </button>
         <?php endif; ?>
         <button type="button" class="btn btn-link btn-primary btn-lg" title="Edit"
-          onclick='editAlternatif(<?= htmlspecialchars(json_encode($a), ENT_QUOTES) ?>)'>
+          onclick='editAlternatif(<?= htmlspecialchars(json_encode($a, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)'>
           <i class="fa fa-edit"></i>
         </button>
         <button type="button" class="btn btn-link btn-danger" title="Hapus"
-          onclick="hapusAlternatif(<?= (int)$a['id'] ?>, '<?= htmlspecialchars($a['nama_program'], ENT_QUOTES) ?>')">
+          onclick='hapusAlternatif(<?= (int)$a['id'] ?>, <?= htmlspecialchars(json_encode((string)$a['nama_program'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)'>
           <i class="fa fa-times"></i>
         </button>
       </div>
@@ -1618,6 +1621,6 @@ include __DIR__ . '/../layouts/header.php';
   <?php if (isset($_SESSION['flash'])): ?>
     <?php $flash = $_SESSION['flash'];
     unset($_SESSION['flash']); ?>
-    swal("<?= $flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!' ?>", "<?= addslashes($flash['message']) ?>", "<?= $flash['type'] ?>");
+    swal(<?= json_encode($flash['type'] === 'success' ? 'Berhasil!' : 'Gagal!') ?>, <?= json_encode((string)$flash['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= json_encode((string)$flash['type']) ?>);
   <?php endif; ?>
 </script>

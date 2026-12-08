@@ -3,7 +3,7 @@ require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../admin/sasaran_lib.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
+requireRole('kepala_desa');
 
 $periode_aktif = kepala_desa_periode($pdo);
 
@@ -80,7 +80,12 @@ function kepala_alt_tabel(array $daftar, bool $tampilkanBidang, array $sas, arra
               $warna = $a['bidang'] === 'pembangunan' ? 'primary' : 'success';
               $hasil = $sas['hasil'][(int)$a['id']] ?? null;
               $aturanAlternatif = $aturan[(int)$a['id']] ?? [];
-              $jumlahAturan = array_sum(array_map('count', $aturanAlternatif));
+              $jumlahAturan = 0;
+              foreach ($aturanAlternatif as $dimMap) {
+                  foreach ($dimMap as $nilaiList) {
+                      $jumlahAturan += count($nilaiList);
+                  }
+              }
           ?>
           <tr>
             <td><?= $i + 1 ?></td>

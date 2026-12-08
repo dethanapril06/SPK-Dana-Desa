@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth_helper.php';
-requireLogin();
+require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
+requireRole('kepala_desa');
+
+$periode_aktif = kepala_desa_periode($pdo);
 
 $filter = $_GET['filter'] ?? 'all';
 if (!in_array($filter, ['all', 'unread', 'read'], true)) {

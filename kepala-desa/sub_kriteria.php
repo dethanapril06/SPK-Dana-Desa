@@ -3,7 +3,7 @@ require_once  __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/kepala_desa_periode_helper.php';
-requireLogin();
+requireRole('kepala_desa');
 
 $periode_aktif = kepala_desa_periode($pdo);
 
@@ -177,7 +177,7 @@ include __DIR__ . '/../layouts/header-kepala-desa.php';
                           <td>
                             <div class="form-button-action">
                               <button type="button" class="btn btn-link btn-info btn-lg" title="Lihat Skala"
-                                onclick="lihatSkala(<?= $sk['id'] ?>, '<?= htmlspecialchars($sk['kode'], ENT_QUOTES) ?> - <?= htmlspecialchars($sk['nama'], ENT_QUOTES) ?>')">
+                                onclick='lihatSkala(<?= (int)$sk['id'] ?>, <?= htmlspecialchars(json_encode($sk['kode'] . ' - ' . $sk['nama'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)'>
                                 <i class="fas fa-eye"></i> Lihat Skala
                               </button>
                             </div>
@@ -260,15 +260,19 @@ include __DIR__ . '/../layouts/header-kepala-desa.php';
     }
     
     data.forEach(function(s, i) {
-      var batasBawah = s.batas_bawah === null ? 'tanpa batas bawah' : s.batas_bawah;
-      var batasAtas = s.batas_atas === null ? 'tanpa batas atas' : s.batas_atas;
+      var formatAngkaJs = function(v) {
+        var n = parseFloat(v);
+        return isNaN(n) ? String(v) : String(n);
+      };
+      var batasBawah = s.batas_bawah === null ? 'tanpa batas bawah' : formatAngkaJs(s.batas_bawah);
+      var batasAtas = s.batas_atas === null ? 'tanpa batas atas' : formatAngkaJs(s.batas_atas);
       body.append(
         '<tr>' +
           '<td>' + (i + 1) + '</td>' +
           '<td><span class="badge bg-warning text-dark">' + escapeHtml(s.nama) + '</span></td>' +
           '<td>' + escapeHtml(s.keterangan || '-') + '</td>' +
           '<td>[' + escapeHtml(String(batasBawah)) + ', ' + escapeHtml(String(batasAtas)) + ')</td>' +
-          '<td><b>' + s.nilai + '</b></td>' +
+          '<td><b>' + escapeHtml(formatAngkaJs(s.nilai)) + '</b></td>' +
         '</tr>'
       );
     });
