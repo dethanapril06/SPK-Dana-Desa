@@ -3,7 +3,7 @@ require_once __DIR__ . '/../helpers/auth_helper.php';
 require_once __DIR__ . '/../helpers/format_helper.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/penilaian_lib.php';
-requireRole('admin');
+requireLogin();
 
 // ======== AMBIL PERIODE AKTIF ========
 $periode_aktif = $pdo->query("SELECT * FROM periode WHERE is_active = 1 LIMIT 1")->fetch();
@@ -171,6 +171,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
   $bidang_alt = $current_alt ? $current_alt['bidang'] : 'pembangunan';
 
   $gagal = [];
+  foreach ($sub_kriteria_all as $sk) {
+    foreach (['pembilang' => 'format_pembilang', 'penyebut' => 'format_penyebut'] as $field => $format_field) {
+      $raw_value = $_POST[$field . '_' . $sk['id']] ?? null;
+      if (!is_scalar($raw_value) || $raw_value === '') {
+        continue;
+      }
+
+      $normalized_value = ($sk[$format_field] ?? 'angka') === 'rupiah'
+        ? str_replace(['.', ','], ['', '.'], (string) $raw_value)
+        : str_replace(',', '.', (string) $raw_value);
+      if (is_numeric($normalized_value) && (float) $normalized_value < 0) {
+        $_SESSION['flash'] = [
+          'type' => 'error',
+          'message' => "Sub kriteria '{$sk['nama']}': nilai tidak boleh minus.",
+        ];
+        header("Location: penilaian.php?bidang=" . urlencode($bidang_alt) . "&alternatif_id=" . (int) $alt_id);
+        exit;
+      }
+    }
+  }
 
   try {
     $pdo->beginTransaction();
@@ -340,15 +360,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
       // Tangani rasio pekerjaan
       if ($sk['tipe_input'] === 'rasio_pekerjaan') {
-        $raw_pek = $_POST['pekerjaan_ids_' . $skid] ?? [];
-        $selected_pek = is_array($raw_pek)
-          ? array_values(array_unique(array_filter(array_map('intval', $raw_pek), fn($v) => $v > 0)))
-          : [];
+        $selected_pek = $_POST['pekerjaan_ids_' . $skid] ?? [];
         if (!empty($selected_pek)) {
           $pids_str = implode(',', $selected_pek);
           $in_p = str_repeat('?,', count($selected_pek) - 1) . '?';
-          $stmt_sum = $pdo->prepare("SELECT SUM(jumlah) as total FROM data_desa_pekerjaan WHERE periode_id = ? AND id IN ($in_p)");
-          $stmt_sum->execute(array_merge([$periode_id], $selected_pek));
+          $stmt_sum = $pdo->prepare("SELECT SUM(jumlah) as total FROM data_desa_pekerjaan WHERE id IN ($in_p)");
+          $stmt_sum->execute($selected_pek);
           $penyebut = $stmt_sum->fetch()['total'] ?? 0;
         }
       }
@@ -405,11 +422,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     foreach ($sinkron['peringatan'] as $pw) {
       $gagal[] = $pw;
     }
-
-    // Hitung jumlah sub-kriteria alternatif ini yang memiliki skala valid setelah sinkronisasi
-    $stmt_saved_cnt = $pdo->prepare("SELECT COUNT(*) FROM penilaian_alternatif WHERE alternatif_id = ? AND periode_id = ? AND skala_id IS NOT NULL");
-    $stmt_saved_cnt->execute([$alt_id, $periode_id]);
-    $count = (int)$stmt_saved_cnt->fetchColumn();
 
     $pdo->commit();
 
@@ -780,16 +792,16 @@ include __DIR__ . '/../layouts/header.php';
                                 data-field-konstanta="<?= htmlspecialchars($sk['field_konstanta'] ?? '') ?>"
                                 data-sync-pembilang="<?= htmlspecialchars($sync_pembilang, ENT_QUOTES, 'UTF-8') ?>"
                                 data-sync-penyebut="<?= htmlspecialchars($sync_penyebut, ENT_QUOTES, 'UTF-8') ?>"
-                                data-satuan="<?= htmlspecialchars((string)($sk['satuan'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                data-satuan="<?= $sk['satuan'] ?>"
                                 data-konstanta="<?= $konstanta_nilai ?>"
                                 data-maks-bpp-lain="<?= (float)$maks_bpp_lain ?>"
-                                data-format-pembilang="<?= htmlspecialchars((string)($sk['format_pembilang'] ?? 'angka'), ENT_QUOTES, 'UTF-8') ?>"
-                                data-format-penyebut="<?= htmlspecialchars((string)($sk['format_penyebut'] ?? 'angka'), ENT_QUOTES, 'UTF-8') ?>"
-                                data-skalas='<?= htmlspecialchars(json_encode($skala_per_sub[$skid] ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>'>
+                                data-format-pembilang="<?= $sk['format_pembilang'] ?? 'angka' ?>"
+                                data-format-penyebut="<?= $sk['format_penyebut'] ?? 'angka' ?>"
+                                data-skalas='<?= json_encode($skala_per_sub[$skid] ?? []) ?>'>
                                 <td>
                                   <span class="fw-bold"><?= htmlspecialchars($sk['kode']) ?></span>
                                   <br><small class="text-muted"><?= htmlspecialchars($sk['nama']) ?></small>
-                                  <br><small class="badge bg-light text-dark"><?= htmlspecialchars($TIPE_LABEL[$sk['tipe_input']] ?? $sk['tipe_input']) ?></small>
+                                  <br><small class="badge bg-light text-dark"><?= htmlspecialchars($TIPE_LABEL[$sk['tipe_input']]) ?></small>
                                 </td>
                                 <td>
                                   <?php
@@ -855,7 +867,7 @@ include __DIR__ . '/../layouts/header.php';
                                       value="<?= htmlspecialchars((string) $jumlah_cara_awal, ENT_QUOTES, 'UTF-8') ?>">
 
                                   <?php elseif ($sk['tipe_input'] === 'langsung'): ?>
-                                    <label class="small text-muted mb-1"><?= htmlspecialchars($sk['label_pembilang'] ?? '') ?> (<?= htmlspecialchars((string)($sk['satuan'] ?? '')) ?>)</label>
+                                    <label class="small text-muted mb-1"><?= htmlspecialchars($sk['label_pembilang'] ?? '') ?> (<?= $sk['satuan'] ?>)</label>
                                     <?php if ($isRp_p): ?>
                                       <div class="rp-input-wrapper">
                                         <span class="rp-prefix">Rp</span>
@@ -863,7 +875,7 @@ include __DIR__ . '/../layouts/header.php';
                                           name="pembilang_<?= $skid ?>" value="<?= htmlspecialchars($valPembilangDisp) ?>" required>
                                       </div>
                                     <?php else: ?>
-                                      <input type="number" step="0.01" class="form-control input-pembilang"
+                                      <input type="text" inputmode="decimal" class="form-control input-pembilang"
                                         name="pembilang_<?= $skid ?>" value="<?= htmlspecialchars($valPembilangPlain) ?>" required>
                                     <?php endif; ?>
 
@@ -876,7 +888,7 @@ include __DIR__ . '/../layouts/header.php';
                                           name="pembilang_<?= $skid ?>" value="<?= htmlspecialchars($valPembilangDisp) ?>" required>
                                       </div>
                                     <?php else: ?>
-                                      <input type="number" step="0.01" class="form-control input-pembilang"
+                                      <input type="text" inputmode="decimal" class="form-control input-pembilang"
                                         name="pembilang_<?= $skid ?>" value="<?= htmlspecialchars($valPembilangPlain) ?>" required>
                                     <?php endif; ?>
 
@@ -898,7 +910,7 @@ include __DIR__ . '/../layouts/header.php';
                                           name="pembilang_<?= $skid ?>" value="<?= htmlspecialchars($valPembilangDisp) ?>" required>
                                       </div>
                                     <?php else: ?>
-                                      <input type="number" step="0.01" class="form-control input-pembilang mb-2"
+                                      <input type="text" inputmode="decimal" class="form-control input-pembilang mb-2"
                                         name="pembilang_<?= $skid ?>" value="<?= htmlspecialchars($valPembilangPlain) ?>" required>
                                     <?php endif; ?>
 
@@ -910,13 +922,13 @@ include __DIR__ . '/../layouts/header.php';
                                           name="penyebut_<?= $skid ?>" value="<?= htmlspecialchars($valPenyebutDisp) ?>" required>
                                       </div>
                                     <?php else: ?>
-                                      <input type="number" step="0.01" class="form-control input-penyebut"
+                                      <input type="text" inputmode="decimal" class="form-control input-penyebut"
                                         name="penyebut_<?= $skid ?>" value="<?= htmlspecialchars($valPenyebutPlain) ?>" required>
                                     <?php endif; ?>
 
                                   <?php elseif ($sk['tipe_input'] === 'rasio_pekerjaan'): ?>
                                     <label class="small text-muted mb-1"><?= htmlspecialchars($sk['label_pembilang'] ?? 'Jumlah Warga MP Terbantu') ?></label>
-                                    <input type="number" step="0.01" class="form-control input-pembilang mb-2"
+                                    <input type="text" inputmode="decimal" class="form-control input-pembilang mb-2"
                                       name="pembilang_<?= $skid ?>" value="<?= htmlspecialchars($valPembilangPlain) ?>" required>
 
                                     <label class="small fw-bold text-primary mb-1">Pilih Kelompok Mata Pencaharian Sasaran:</label>
@@ -1282,7 +1294,7 @@ include __DIR__ . '/../layouts/header.php';
     }
 
     if (cocok) {
-      $tr.find('.skala-cell').empty().append($('<span class="badge bg-info text-dark"></span>').text(cocok.nama));
+      $tr.find('.skala-cell').html('<span class="badge bg-info text-dark">' + cocok.nama + '</span>');
       $tr.find('.nilai-cell').text(formatAngkaJs(cocok.nilai, 2));
     } else {
       $tr.find('.skala-cell').html('<span class="badge bg-danger">Tidak cocok</span>');
@@ -1378,9 +1390,24 @@ include __DIR__ . '/../layouts/header.php';
   }
 
   $(document).on('input rupiah:change', '.input-pembilang, .input-penyebut', function() {
+    if (!$(this).hasClass('input-rupiah')) {
+      var normalizedValue = this.value.replace(',', '.');
+      if (normalizedValue !== '' && !/^\d*\.?\d*$/.test(normalizedValue)) {
+        this.value = '';
+      } else if (this.value !== normalizedValue) {
+        this.value = normalizedValue;
+      }
+    }
+
     var $currentInput = $(this);
     sinkronkanInput($currentInput, true);
     hitungBaris($currentInput.closest('tr.baris-sub'));
+  });
+
+  $(document).on('keydown', '.input-pembilang, .input-penyebut', function(event) {
+    if (event.key === '-' || event.key === 'Subtract') {
+      event.preventDefault();
+    }
   });
 
   // Event handler untuk checkbox pekerjaan
@@ -1424,6 +1451,6 @@ include __DIR__ . '/../layouts/header.php';
   <?php if (isset($_SESSION['flash'])): ?>
     <?php $flash = $_SESSION['flash'];
     unset($_SESSION['flash']); ?>
-    swal(<?= json_encode($flash['type'] === 'success' ? 'Berhasil!' : 'Perhatian') ?>, <?= json_encode((string)$flash['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, <?= json_encode($flash['type'] === 'success' ? 'success' : 'warning') ?>);
+    swal("<?= $flash['type'] === 'success' ? 'Berhasil!' : 'Perhatian' ?>", "<?= addslashes($flash['message']) ?>", "<?= $flash['type'] === 'success' ? 'success' : 'warning' ?>");
   <?php endif; ?>
 </script>
